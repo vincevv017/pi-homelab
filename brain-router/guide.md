@@ -1,6 +1,6 @@
 # Brain Router: Implementation Guide
 
-**Version:** 0.3 (prototype)  
+**Version:** 0.4 (prototype)  
 **Date:** 2026-12-25  
 **Runs on:** Pi 2, with ntfy on Pi 1 and a paid Snowflake account
 
@@ -8,7 +8,7 @@ This guide adds a small "company brain" to the existing homelab. It collects pub
 
 It is written for the project that manages the two Raspberry Pis and needs no other document. Names are fictitious: ACME Consulting is the firm, and Ana, Ben and Chloe are its consultants. The prototype uses public documents and generated data only.
 
-**State on 25 December 2026.** All the code and the Git, SSH, inbox, review and zip steps were run on a Linux machine, with a simulated CoCo. The export was run against the live Snowflake release notes. The SQL was checked against the Snowflake documentation, not executed. This guide is based on `pi-homelab` at commit `a62cd28` (14 September 2026). The Pis and the Snowflake account were not inspected, so Phase 0 checks them first.
+**State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: several days of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account.
 
 ---
 
@@ -40,17 +40,17 @@ All calls to Snowflake start from Pi 2. No port is opened to the internet.
 
 | Element | Where | Status | Phase |
 |---|---|---|---|
-| Release notifier | Pi 2 | **Runs today**, according to the repo. The export to the inbox is drafted | 0, C |
-| Shared inbox | Pi 2 | **Drafted.** Signing code and Git setup | E |
-| Router | Pi 2 | **Drafted.** Tested with a simulated CoCo only | D, F |
-| CoCo in ACME's Snowflake | Personal account | **To set up.** Never called for real | B, D |
-| Human review | Git and ntfy on Pi 1 | **Drafted.** The decision itself is manual | F, G |
-| ACME Consulting skills | Pi 2 | **To create.** Seed and zip scripts are drafted | E, G |
+| Release notifier | Pi 2 | **Runs.** Exports to the inbox | 0, C |
+| Shared inbox | Pi 2 | **Runs**, with one signed finding | E |
+| Router | Pi 2 | **Runs** with the real CoCo, by hand and under systemd | D, F |
+| CoCo in ACME's Snowflake | Personal account | **Runs**, with a service user that sees no data | B, D |
+| Human review | Git and ntfy on Pi 1 | **Runs.** The decision itself is manual | F, G |
+| ACME Consulting skills | Pi 2 | **Created**, with 8 approved claims. The names are still fictitious | E, G |
 | CoCo in the client's Snowflake | Laptop | **To do by hand** | G |
 | Consultants | Laptops | **One today.** See the conditions before a second one joins | E |
 | Lab | Snowflake trial account | **Exists, manual.** The router checks that it is declared | E |
 
-"Drafted" means that the code exists in this folder and passed those tests. Nothing here has run on a Pi, with the real CoCo CLI, or in Snowflake.
+"Runs" means that it worked on the Pis on 25 December 2026. It does not say how it behaves over weeks.
 
 ### What goes where
 
@@ -616,6 +616,18 @@ Expected: one zip per skill, named after the version, for example `acme-agents-4
 
 ### G.3 Load the skills in CoCo
 
+A quick test on **Pi 2** first, in a temporary folder. The router does not see it, and the laptop does not need CoCo. Take a claim that is newer than the model, and compare the two answers:
+
+```bash
+cd "$(mktemp -d)" && mkdir -p .cortex/skills
+Q="YOUR QUESTION. If a skill gave you the answer, cite its proposal id."
+cortex -c brain --private -p "$Q"
+python3 -m zipfile -e ~/brain/dist/acme-semantic-views-YOUR_VERSION.zip .cortex/skills/
+cortex -c brain --private -p "$Q"
+```
+
+Expected: only the second answer gives the approved claim, with its id.
+
 On the **laptop**, with CoCo CLI installed as in step D.1. `scp` uses your own account on Pi 2. Another consultant would instead run `build_zips.sh` on their clone of `skills.git`, once step "Before a second consultant joins" is done.
 
 ```bash
@@ -710,6 +722,7 @@ Snowflake documentation, checked on 22 and 25 December 2026: [CoCo CLI](https://
 
 | Version | Date | Change |
 |---|---|---|
+| 0.4 | 2026-12-25 | Phases 0 to G run on the two Pis. Status table updated, quick skill test added to step G.3 |
 | 0.3 | 2026-12-25 | First real calls from a Pi 5 with CoCo CLI 1.2.70. More tools removed (search, subagents, cron, skills). Stricter tool check in step D.3. Wrong account added to Troubleshooting |
 | 0.2 | 2026-12-25 | Review before the module enters the repo. SQL tool removed under its current name, `sql_execute`. Quote check ignores spacing. Digest works without the export helper. Phase A, the test of Phase C and the denylist step rewritten. Checks added for `AllowUsers`, Tailscale SSH and shared IPv4 |
 | 0.1 | 2026-12-25 | First version |
