@@ -81,6 +81,7 @@ The keyword tiers in `keywords.json` are the only thing you need to change to tr
 | File | Purpose |
 |---|---|
 | `notify_snowflake_releases.py` | Main script — fetch, filter, score, summarize, render, post |
+| `candidate_export.py` | Optional: writes the items as JSON for the [brain-router](../brain-router/README.md) module. Off unless `INBOX_DIR` is set |
 | `keywords.json` | Keyword tiers (edit this to track your domain) |
 | `sources.json` | Feed config — URLs, CSS selectors, enabled flags |
 | `snowflake-notifier.service` | systemd oneshot service |
