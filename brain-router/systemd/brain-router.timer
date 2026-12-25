@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily 08:30 trigger for the brain router
+
+[Timer]
+OnCalendar=*-*-* 08:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

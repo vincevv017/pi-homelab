@@ -1,0 +1,14 @@
+[Unit]
+Description=Brain router: route new findings and publish proposals
+After=network-online.target snowflake-notifier.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=YOUR_PI2_USERNAME
+UMask=0077
+EnvironmentFile=/home/YOUR_PI2_USERNAME/.config/brain-router/env
+ExecStart=/usr/bin/python3 /home/YOUR_PI2_USERNAME/brain/router/run_daily.py
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=1800

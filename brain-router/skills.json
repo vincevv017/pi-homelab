@@ -1,0 +1,7 @@
+{
+  "acme-semantic-views": "Design, deployment and troubleshooting of Snowflake semantic views and Cortex Analyst.",
+  "acme-agents": "Cortex Agents, CoWork, agent skills, tools, versions and evaluation.",
+  "acme-governance": "Horizon, lineage, access control, masking, data quality and catalogs.",
+  "acme-ai-cost": "Cost, billing, quotas and monitoring of AI features.",
+  "acme-platform": "Other platform behaviour: Snowpark, dbt, Iceberg, dynamic tables, Streamlit, apps."
+}
