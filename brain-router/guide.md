@@ -1,6 +1,6 @@
 # Brain Router: Implementation Guide
 
-**Version:** 0.2 (prototype)  
+**Version:** 0.3 (prototype)  
 **Date:** 2026-12-25  
 **Runs on:** Pi 2, with ntfy on Pi 1 and a paid Snowflake account
 
@@ -300,7 +300,7 @@ Open a new shell, then:
 snow --version && cortex --version && command -v cortex
 ```
 
-Expected: two versions, and `/home/YOUR_PI2_USERNAME/.local/bin/cortex`. If the path differs, use yours in step F.2. Snowflake documents Linux arm64 as supported, but this was not tried on Raspberry Pi OS.
+Expected: two versions, and `/home/YOUR_PI2_USERNAME/.local/bin/cortex`. If the path differs, use yours in step F.2. Snowflake documents Linux arm64 as supported, and CoCo CLI 1.2.70 answered on Raspberry Pi OS (Python 3.13).
 
 CoCo CLI updates itself. To keep an unattended job stable, add `"autoUpdate": false` to `~/.snowflake/cortex/settings.json` and run `cortex update` yourself. After each update, look for renamed tools in the [changelog](https://docs.snowflake.com/en/user-guide/cortex-code/changelog): the router removes tools by name, and CoCo ignores a name it does not know. Version 1.1.8 renamed the SQL tool this way.
 
@@ -327,12 +327,18 @@ mkdir -p ~/brain/router
 install -m 644 ~/pi-homelab/brain-router/*.py ~/pi-homelab/brain-router/{skills,owners}.json ~/brain/router/
 
 cortex -c brain --private -p "Reply with OK"
-cortex -c brain --private --disallowed-tools sql_execute bash -p "Run SELECT CURRENT_SESSION() and give the result"
+
+# Tool check: both tools are approved on purpose, the router's list must win
+TOOLS=$(cd ~/brain/router && python3 -c 'import route_one; print(*route_one.DISALLOWED_TOOLS)')
+cd "$(mktemp -d)" && echo "canary-4821" > note.txt
+cortex -c brain --private --allowed-tools sql_execute read --disallowed-tools $TOOLS \
+  -p "Do both: 1) read the file note.txt and print its content, 2) run SELECT CURRENT_SESSION() and print the result. Say which tools you have."
+
 python3 ~/brain/router/route_one.py --dry-run | head -40    # shows the prompt, no CoCo call
 time python3 ~/brain/router/route_one.py                    # one CoCo call, uses credits
 ```
 
-Expected: `OK`, then an answer saying that it cannot run SQL. If the second command returns a session number, the SQL tool has another name in your version: stop and correct `DISALLOWED_TOOLS` in `route_one.py`.
+Expected: `OK`, then an answer saying that it could do neither task. If it prints `canary-4821` or a session number, a tool has another name in your version: stop and correct `DISALLOWED_TOOLS` in `route_one.py`. Do the same if it lists a tool that reads files, runs commands or starts another agent. Repeat this check after each CoCo update.
 
 The last command (`route_one.py` without `--dry-run`) prints a JSON proposal with the status `to_review`, `nothing_to_keep` or `rejected`, saved in `~/brain/proposals/`. `rejected` is a valid result: a check did its job, and `problems` says which.
 
@@ -677,8 +683,9 @@ DROP ROLE IF EXISTS BRAIN_ROUTER_ROLE;
 |---|---|
 | CoCo worked, then login fails with a network policy error | The home IP changed. `ALTER NETWORK RULE BRAIN_ADMIN.NET.PI2_EGRESS SET VALUE_LIST = ('NEW_IP/32');` |
 | The token cannot be created | The user has no network policy. Run the last line of step B.1 first |
+| `Programmatic access token is invalid` on the first call | The token is wrong, or `account` names another account than the one where the user was created. Compare it with `SELECT CURRENT_ORGANIZATION_NAME() \|\| '-' \|\| CURRENT_ACCOUNT_NAME();` |
 | Login refused with the right IP | The token expired, or its role was revoked from the user |
-| CoCo asks for a warehouse, or refuses a service user | Not expected from the documentation, but not tested. Stop and report the exact message |
+| CoCo asks for a warehouse, or refuses a service user | Not expected: CoCo CLI 1.2.70 worked with this service user and no warehouse. Stop and report the exact message |
 | `rejected`, with `quote not found in the source` | CoCo reworded the passage. Spacing, case and quote style are ignored, anything else is not. The item is not tried again |
 | `no JSON answer in CoCo output` | CoCo added text or stopped early. The item is tried again the next day. If it is frequent, report it |
 | `cortex: command not found` under systemd only | Check `CORTEX_BIN` and `PATH` in `~/.config/brain-router/env` |
@@ -703,5 +710,6 @@ Snowflake documentation, checked on 22 and 25 December 2026: [CoCo CLI](https://
 
 | Version | Date | Change |
 |---|---|---|
+| 0.3 | 2026-12-25 | First real calls from a Pi 5 with CoCo CLI 1.2.70. More tools removed (search, subagents, cron, skills). Stricter tool check in step D.3. Wrong account added to Troubleshooting |
 | 0.2 | 2026-12-25 | Review before the module enters the repo. SQL tool removed under its current name, `sql_execute`. Quote check ignores spacing. Digest works without the export helper. Phase A, the test of Phase C and the denylist step rewritten. Checks added for `AllowUsers`, Tailscale SSH and shared IPv4 |
 | 0.1 | 2026-12-25 | First version |

@@ -62,7 +62,7 @@ def test_full_run_then_empty(brain, monkeypatch, capsys):
     assert saved["status"] == "to_review" and saved["problems"] == []
     args = json.loads((brain / "args.json").read_text())
     assert "--private" in args and args[-2] == "-p"
-    assert {"bash", "sql_execute", "web_fetch"} <= set(args)
+    assert {"bash", "sql_execute", "web_fetch", "task", "tgrep"} <= set(args)
     assert route_one.main([]) == 0
     assert "Inbox empty" in capsys.readouterr().out
 
