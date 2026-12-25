@@ -90,11 +90,11 @@ Read-only. Run on **Pi 2** unless stated otherwise.
 uname -m                                     # aarch64
 python3 --version && git --version
 systemctl list-timers | grep snowflake-notifier
-journalctl -u snowflake-notifier.service --since "2 days ago" --no-pager | tail -5
+cat ~/.local/share/snowflake-notifier/run_state.json
 ls /etc/systemd/system/snowflake-notifier.service.d/onfailure.conf
 ```
 
-Expected: the timer is listed for 08:00, the last run ended with `ntfy POST succeeded`, and the drop-in exists. If `git` is missing: `sudo apt install git`.
+Expected: the timer is listed for 08:00, `last_run_at` is the last 08:00 run (in UTC), `last_run_status` is `success` or `no_items` (nothing new that day), and the drop-in exists. This file survives a reboot, which the journal may not. If `git` is missing: `sudo apt install git`.
 
 ### 0.2 Is the installed notifier the one in the repo?
 
