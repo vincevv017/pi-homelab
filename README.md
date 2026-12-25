@@ -36,6 +36,8 @@ Cloud AI and cloud storage are convenient. They're also a continuous decision on
 
 This stack addresses them directly: LLM inference runs on your hardware, files are stored on your own server, and all access goes through an encrypted tunnel you control. No data leaves your network. No usage limits. No third-party dependency on the inference path.
 
+The optional [`brain-router`](./brain-router/README.md) module is the exception: it sends public release notes and lab findings to CoCo in your own Snowflake account.
+
 ---
 
 ## Architecture
@@ -220,6 +222,23 @@ Unlike the notifier (pull-based, zero public exposure), this one deliberately op
 
 ---
 
+### 🧠 Brain Router (prototype)
+
+→ [Module README](./brain-router/README.md) · [Full setup guide](./brain-router/guide.md)
+
+A small "company brain" for a consulting firm. Public Snowflake news from the notifier and signed lab findings go into a private inbox on Pi 2. CoCo, Snowflake's coding agent, sorts them. A person approves each claim in Git, and the result is a set of versioned skills that CoCo can load.
+
+It has been tested with a simulated CoCo only. All calls start from Pi 2, and no port is opened to the internet.
+
+| Component | Role |
+|---|---|
+| `route_one.py` | Routes one news item and checks that its quote exists in the source |
+| `findings.py`, `submit_finding.py` | Lab gate, SSH signature, client-name denylist |
+| `route_findings.py` | Groups the findings, counts the authors, shows contradictions |
+| `run_daily.py` | Morning run at 08:30: both sources, then a Git branch and an ntfy message |
+
+---
+
 ## Key Technical Solutions
 
 Four non-obvious problems that required custom solutions:
@@ -272,6 +291,7 @@ pi-homelab/
 │   ├── README.md                          ← module summary + quick reference
 │   ├── guide.md                           ← complete setup guide
 │   ├── notify_snowflake_releases.py       ← main script (v1.0)
+│   ├── candidate_export.py                ← optional export to the brain-router inbox
 │   ├── keywords.json                      ← keyword tiers (customise this)
 │   ├── sources.json                       ← feed config
 │   ├── snowflake-notifier.service         ← systemd oneshot service
@@ -280,6 +300,17 @@ pi-homelab/
 │   └── templates/
 │       ├── digest.html.j2                 ← daily digest template
 │       └── index.html.j2                  ← archive index template
+│
+├── brain-router/                          ← prototype
+│   ├── README.md                          ← module summary
+│   ├── guide.md                           ← complete setup guide
+│   ├── route_one.py, route_findings.py    ← routing through CoCo, with checks
+│   ├── run_daily.py                       ← the morning run
+│   ├── findings.py, submit_finding.py     ← signed findings
+│   ├── seed_skills.py, build_zips.sh      ← skills and their zips
+│   ├── skills.json, owners.json           ← fictitious names
+│   ├── demo.py, tests/
+│   └── systemd/                           ← service + daily 08:30 timer
 │
 └── snowflake-sql-fixer/
     ├── README.md                          ← module summary + security model
@@ -331,7 +362,7 @@ Both nodes are accessible **almost exclusively through Tailscale** — no ports 
 | Electricity | ~€3 / month (two Pi 5 nodes at ~5 W idle each) |
 | **Total recurring** | **~€8 / month** |
 
-No cloud storage fees. No per-token API costs. No data leaving the network.
+No cloud storage fees. No per-token API costs. No data leaving the network. The optional `brain-router` module is the exception on the last two points: it uses Snowflake credits.
 
 ---
 
