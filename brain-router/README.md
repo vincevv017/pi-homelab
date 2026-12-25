@@ -2,7 +2,7 @@
 
 A small "company brain" for a consulting firm, on two Raspberry Pis and Snowflake. Public release notes and signed lab findings go in, CoCo sorts them, a person approves, and versioned skills come out.
 
-**Status: prototype.** It ran end to end on the two Pis on 25 December 2026, with the real CoCo CLI. The overlap check came after that run. It has not run unattended for long yet. Follow [guide.md](./guide.md) to install it.
+**Status: prototype.** It ran end to end on the two Pis on 25 December 2026, with the real CoCo CLI. The overlap check came after that run, and was tried on Pi 2 with one known duplicate. It has not run unattended for long yet. Follow [guide.md](./guide.md) to install it.
 
 | File | Role |
 |---|---|

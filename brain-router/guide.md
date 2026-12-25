@@ -8,7 +8,7 @@ This guide adds a small "company brain" to the existing homelab. It collects pub
 
 It is written for the project that manages the two Raspberry Pis and needs no other document. Names are fictitious: ACME Consulting is the firm, and Ana, Ben and Chloe are its consultants. The prototype uses public documents and generated data only.
 
-**State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: several days of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account. The overlap check of version 0.5 is tested with a simulated CoCo only.
+**State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: several days of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account. The overlap check of version 0.5 was then tried on Pi 2 with one known duplicate: the real CoCo answered `duplicate` with the expected id three times out of three, in about 13 seconds each. Its other answers (`extends`, `contradicts`) have been seen only with a simulated CoCo.
 
 ---
 
