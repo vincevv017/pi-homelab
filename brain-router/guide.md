@@ -130,7 +130,8 @@ SHOW GRANTS TO ROLE PUBLIC;
 
 - The account must be a paid one, or the dedicated CoCo CLI trial. CoCo CLI does not work on a standard trial account.
 - Cross-region `DISABLED` means that only the models hosted in your region are available. See step B.4.
-- Every role inherits what `PUBLIC` can read. If the last query lists your own databases, the router's role can read them too. Revoke those grants first.
+- Every role inherits what `PUBLIC` can read. If the last query lists your own databases, the router's role can read them too. Revoke those grants first. `SNOWFLAKE_SAMPLE_DATA` is normal.
+- The same goes for your warehouses: with `USAGE` granted to `PUBLIC`, the router's role could run queries and spend credits. Revoke it if nothing else depends on it.
 
 **Phase 0 complete when:** the notifier is healthy, the installed file matches the repo, and you know the public IP.
 
@@ -226,7 +227,7 @@ ALTER USER BRAIN_ROUTER_SVC ADD PROGRAMMATIC ACCESS TOKEN BRAIN_PI2
   DAYS_TO_EXPIRY = 90;
 ```
 
-The secret is shown once. Paste it straight into step D.2. Put a reminder in your calendar for day 80.
+The secret is shown once. Run this statement only when you reach step D.2, and paste the secret straight into the file. Put a reminder in your calendar for day 80.
 
 ### B.4 Models: a decision for you
 
@@ -241,7 +242,7 @@ SHOW PARAMETERS LIKE 'CORTEX_CODE_CLI_DAILY_EST_CREDIT_LIMIT_PER_USER' FOR USER 
 SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER BRAIN_ROUTER_SVC;
 ```
 
-**Phase B complete when:** the role holds only `SNOWFLAKE.CORTEX_USER`, and the policy, limit and token are listed.
+**Phase B complete when:** the role holds only `SNOWFLAKE.CORTEX_USER`, and the policy and the limit are listed. The token appears after step D.2.
 
 ---
 
