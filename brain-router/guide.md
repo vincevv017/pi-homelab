@@ -109,14 +109,15 @@ Expected: `same`. If not, bring the difference into the repo before Phase C, whi
 ### 0.3 Which public IP does Pi 2 use?
 
 ```bash
+curl -4 -s https://am.i.mullvad.net/connected     # You are not connected to Mullvad
 curl -4 -s https://checkip.amazonaws.com
 ```
 
-Note it as `YOUR_PUBLIC_IP`. Pi 2 does not use the Mullvad exit node, so this should be the home connection. Compare it with the address shown in your router's admin page:
+Run this on Pi 2, not on a laptop that uses the exit node. Note the address as `YOUR_PUBLIC_IP`. Pi 2 does not use the Mullvad exit node, so this should be the home connection. Compare it with the address shown in your router's admin page:
 
 - **Same address:** continue. If your provider changes it from time to time, see Troubleshooting.
 - **Different address:** the provider shares one address between customers. A network policy on it would also admit those customers. The token is still needed to log in, but decide if you accept that.
-- **Same address, but the router shows a port range** (for example `16384 to 32767`): the address is shared too, even though it matches. Free does this in France. A full IPv4 address can be requested in the Free customer area.
+- **Same address, but the router shows a port range** (for example `16384 to 32767`): the address is shared too, even though it matches. Free does this in France. A full IPv4 address can be [requested in the customer area](https://assistance.free.fr/articles/1758). That is irreversible, changes the address and needs a restart of the box, so do it when you are at home, then update the network rule.
 
 ### 0.4 Snowflake account
 
