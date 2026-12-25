@@ -57,6 +57,7 @@ def brain(tmp_path, monkeypatch):
     monkeypatch.setattr(route_one, "INBOX_DIR", tmp_path / "inbox")
     monkeypatch.setattr(route_one, "PROPOSALS_DIR", tmp_path / "proposals")
     monkeypatch.setattr(route_one, "SKILLS_FILE", tmp_path / "skills.json")
+    monkeypatch.setattr(route_one, "SKILLS_REPO", skills)
     monkeypatch.setattr(route_one, "get_source", lambda c: (SOURCE, "page"))
     monkeypatch.setattr(route_findings, "FINDINGS_DIR", findings / "findings")
     monkeypatch.setattr(route_findings, "ALLOWED_SIGNERS", tmp_path / "signers")
@@ -164,6 +165,45 @@ def test_merged_branch_restarts_from_main_and_owner_commits_survive(brain, tmp_p
     add_candidate(brain, "c" * 12)      # merged: the router starts again from main
     assert run_daily.main([]) == 0
     assert git(brain.root / "skills-repo.git", "rev-list", "--count", "main..proposals") == "1"
+
+
+def test_decisions_file_is_created_once_and_kept(brain, tmp_path):
+    add_candidate(brain, "a" * 12)
+    run_daily.main([])
+    assert "proposals/decisions.md" in branch_files(brain)
+    owner = tmp_path / "owner"
+    subprocess.run(["git", "clone", "-q", "-b", "proposals", str(brain.root / "skills-repo.git"),
+                    str(owner)], check=True)
+    git(owner, "config", "user.name", "o")
+    git(owner, "config", "user.email", "o@localhost")
+    with (owner / "proposals/decisions.md").open("a") as f:
+        f.write(f"| {'a' * 12} | refused | Too vague. | 2026-12-26 |\n")
+    git(owner, "commit", "-qam", "refuse")
+    git(owner, "push", "-q")
+    add_candidate(brain, "b" * 12)
+    run_daily.main([])
+    text = git(brain.root / "skills-repo.git", "show", "proposals:proposals/decisions.md")
+    assert "Too vague." in text and text.count("# Decisions") == 1
+    assert "a" * 12 not in brain.calls[-1]      # refused: no longer a known claim
+
+
+def test_second_candidate_of_a_run_is_compared_with_the_first(brain, monkeypatch):
+    add_candidate(brain, "a" * 12, 2)
+    add_candidate(brain, "b" * 12, 1)
+    first = route_one.ask_coco
+
+    def coco(prompt):
+        answer = json.loads(first(prompt))
+        seen = f"[{'a' * 12}]" in prompt      # its own URL holds the bare id
+        return json.dumps({**answer, "overlap": "duplicate" if seen else "none",
+                           "related": ["a" * 12] if seen else [], "overlap_reason": "Same fact."})
+    monkeypatch.setattr(route_one, "ask_coco", coco)
+    assert run_daily.main([]) == 0 and brain.sent == [2]     # flagged, not dropped
+    page = next(f for f in branch_files(brain) if f.startswith("proposals/review/"))
+    text = git(brain.root / "skills-repo.git", "show", f"proposals:{page}")
+    assert "- Overlap: none, compared with 0 of 0 known claims" in text
+    assert "- **Overlap: duplicate**, compared with 1 of 1 known claims. Same fact." in text
+    assert f"  - {'a' * 12} (pending, s2): X drops null keys." in text
 
 
 def test_failed_push_is_retried(brain, monkeypatch):

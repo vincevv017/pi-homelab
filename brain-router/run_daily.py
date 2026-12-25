@@ -18,16 +18,24 @@ from pathlib import Path
 
 import requests
 
+import known_claims
 import route_findings
 import route_one
 from route_one import RouteError
 
 FINDINGS_REPO = Path(os.environ.get("FINDINGS_REPO", str(route_one.BRAIN_DIR / "findings-repo")))
-SKILLS_REPO = Path(os.environ.get("SKILLS_REPO", str(route_one.BRAIN_DIR / "skills-repo")))
+SKILLS_REPO = route_one.SKILLS_REPO
 MAX_CANDIDATES = int(os.environ.get("MAX_CANDIDATES", "3"))   # CoCo calls per run, at most
 NTFY_URL = os.environ.get("NTFY_URL", "")
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "")
 BRANCH = "proposals"
+DECISIONS_HEADER = """# Decisions
+
+One line per proposal, filled in by the owner during the review. Write the reason of every refusal.
+
+| id | decision (approved or refused) | reason | date |
+|---|---|---|---|
+"""
 LAST_FINDINGS = route_one.BRAIN_DIR / ".last_findings_commit"
 
 
@@ -49,6 +57,8 @@ def route_candidates(limit):
                for p in route_one.INBOX_DIR.glob("*.json")
                if not (route_one.PROPOSALS_DIR / p.name).exists()]
     waiting.sort(key=lambda c: (c["score"], c["published_at"]), reverse=True)
+    if not known_claims.refresh(SKILLS_REPO):
+        log(f"WARNING: could not update {SKILLS_REPO}, overlaps may be missed")
     asked = errors = 0
     for candidate in waiting:
         if asked == limit:
@@ -60,10 +70,8 @@ def route_candidates(limit):
             continue
         asked += 1
         try:
-            prompt = route_one.build_prompt(candidate, source, skills)
-            answer = route_one.parse_answer(route_one.ask_coco(prompt))
-            problems = route_one.check_answer(answer, source, skills)
-            proposal, _ = route_one.save_proposal(candidate, answer, problems, kind)
+            proposal = route_one.route(candidate, source, kind, skills)
+            route_one.save_proposal(proposal)   # the next candidate is compared with it
             log(f"{proposal['status']} {candidate['id']}: {candidate['title']}")
         except RouteError as exc:
             log(f"ERROR {candidate['id']}: {exc}")
@@ -88,6 +96,23 @@ def quoted(text):
     return " ".join(str(text).split())
 
 
+def overlap_lines(overlap):
+    """The router's note on what the brain already says. The owner decides."""
+    if not overlap:   # routed before version 0.5
+        return []
+    if overlap["type"] == "not_checked":
+        return ["- Overlap: not checked, the skills repository was not readable"]
+    seen = f"compared with {overlap['compared_with']} of {overlap['known']} known claims"
+    if overlap["type"] == "unusable":
+        head = f"- Overlap: CoCo's answer is not usable ({quoted(overlap['problem'])}), {seen}"
+    elif overlap["type"] == "none":
+        return [f"- Overlap: none, {seen}"]
+    else:
+        head = f"- **Overlap: {overlap['type']}**, {seen}. {quoted(overlap['reason'])}"
+    return [head] + [f"  - {c['id']} ({c['state']}, {c['skill']}): {quoted(c['text'])}"
+                     for c in overlap["related"]]
+
+
 def review_page(new_candidates, findings):
     """What the owners read. The JSON files next to it hold the details."""
     owners = json.loads(route_findings.OWNERS_FILE.read_text(encoding="utf-8"))
@@ -106,7 +131,7 @@ def review_page(new_candidates, findings):
                   quoted(answer["claim"]), "",
                   f"- Quote: \"{quoted(answer['quote'])}\"",
                   f"- Conditions: {quoted(answer['conditions']) or 'none stated'}",
-                  f"- Source: {p['url']} ({p['id']})", ""]
+                  f"- Source: {p['url']} ({p['id']})", *overlap_lines(p.get("overlap")), ""]
     return "\n".join(lines)
 
 
@@ -145,6 +170,9 @@ def publish():
     if page.exists():   # a second run on the same day
         text = page.read_text(encoding="utf-8") + "\n" + text
     page.write_text(text, encoding="utf-8")
+    decisions = SKILLS_REPO / known_claims.DECISIONS
+    if not decisions.exists():
+        decisions.write_text(DECISIONS_HEADER, encoding="utf-8")
     count = len(new) + len(findings)
     git(SKILLS_REPO, "add", "proposals")
     git(SKILLS_REPO, "commit", "--quiet", "-m", f"Proposals {date.today()}: {count} to review")

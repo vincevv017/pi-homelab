@@ -32,6 +32,7 @@ def answer(**kw):
 def brain(tmp_path, monkeypatch):
     monkeypatch.setattr(route_one, "INBOX_DIR", tmp_path / "inbox")
     monkeypatch.setattr(route_one, "PROPOSALS_DIR", tmp_path / "proposals")
+    monkeypatch.setattr(route_one, "SKILLS_REPO", tmp_path / "no-repo")
     monkeypatch.setattr(route_one, "fetch_source", lambda url: SOURCE)
     skills = tmp_path / "skills.json"
     skills.write_text(json.dumps(SKILLS))

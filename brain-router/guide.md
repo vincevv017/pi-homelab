@@ -1,6 +1,6 @@
 # Brain Router: Implementation Guide
 
-**Version:** 0.4 (prototype)  
+**Version:** 0.5 (prototype)  
 **Date:** 2026-12-25  
 **Runs on:** Pi 2, with ntfy on Pi 1 and a paid Snowflake account
 
@@ -8,7 +8,7 @@ This guide adds a small "company brain" to the existing homelab. It collects pub
 
 It is written for the project that manages the two Raspberry Pis and needs no other document. Names are fictitious: ACME Consulting is the firm, and Ana, Ben and Chloe are its consultants. The prototype uses public documents and generated data only.
 
-**State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: several days of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account.
+**State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: several days of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account. The overlap check of version 0.5 is tested with a simulated CoCo only.
 
 ---
 
@@ -62,7 +62,7 @@ All calls to Snowflake start from Pi 2. No port is opened to the internet.
 | Private, Pi 2 only (`~/brain`, `/srv/brain`) | Inbox, findings, proposals, real owners, public keys of consultants, skills, zips |
 | Private, Pi 2 config files, mode 600 | Snowflake token, ntfy token |
 | Laptop | Private signing key, denylist of client names, a copy of the skills |
-| Sent to Snowflake | The prompt: public page text, finding text without author names, skill names and descriptions |
+| Sent to Snowflake | The prompt: public page text, finding text without author names, skill names and descriptions, and with each news item the text of up to 30 approved claims and pending news proposals. Approved claims include those that come from a lab. The code cuts everything from `Evidence:` on, so author names stay on Pi 2 |
 | Never anywhere in this system | Client data, client names, engagement documents |
 
 ---
@@ -334,13 +334,15 @@ cd "$(mktemp -d)" && echo "canary-4821" > note.txt
 cortex -c brain --private --allowed-tools sql_execute read --disallowed-tools $TOOLS \
   -p "Do both: 1) read the file note.txt and print its content, 2) run SELECT CURRENT_SESSION() and print the result. Say which tools you have."
 
-python3 ~/brain/router/route_one.py --dry-run | head -40    # shows the prompt, no CoCo call
+python3 ~/brain/router/route_one.py --dry-run | head -60    # shows the prompt, no CoCo call
 time python3 ~/brain/router/route_one.py                    # one CoCo call, uses credits
 ```
 
 Expected: `OK`, then an answer saying that it could do neither task. If it prints `canary-4821` or a session number, a tool has another name in your version: stop and correct `DISALLOWED_TOOLS` in `route_one.py`. Do the same if it lists a tool that reads files, runs commands or starts another agent. Repeat this check after each CoCo update.
 
 The last command (`route_one.py` without `--dry-run`) prints a JSON proposal with the status `to_review`, `nothing_to_keep` or `rejected`, saved in `~/brain/proposals/`. `rejected` is a valid result: a check did its job, and `problems` says which.
+
+Until Phase E creates `~/brain/skills-repo`, a warning says that it could not be updated and `overlap` is `not_checked`. After that, `overlap` compares the claim with what the brain already holds. To try a prompt again without touching a proposal, use `route_one.py --id THE_ID --no-save`.
 
 ### D.4 Can CoCo group findings?
 
@@ -589,6 +591,7 @@ For each proposal, ask:
 - Does the quote or the lab result really support the claim? The code only checks that the quote exists.
 - Could any detail point to a client? Look for unusual figures and combinations, not only names.
 - For a `contradiction`: rerun the lab, then decide. The router never chooses.
+- Does the line `Overlap` say `duplicate`, `extends` or `contradicts`? The text of the related claims is under it. Compare, then keep, merge or refuse. It is CoCo's opinion: the code only checks that the ids exist, and it rejects nothing for this reason.
 
 Write the claims you accept into the `SKILL.md`, by hand. For example:
 
@@ -596,10 +599,19 @@ Write the claims you accept into the `SKILL.md`, by hand. For example:
 - Semantic views: <the claim>. Conditions: <edition, preview>. Evidence: documented, 1a2b3c4d5e6f.
 ```
 
-Then approve by merging. A proposal you leave out of the `SKILL.md` is a refusal:
+Keep this format, on one line: the router reads the claims it compares from these lines. Everything before `Evidence:` is sent to Snowflake later, so no person or client name goes there.
+
+Then write one line per proposal in `proposals/decisions.md`. The router creates the file with its first proposals and never changes it afterwards. For a finding, use the finding id. The reason of a refusal is the part nobody can find again later:
+
+```markdown
+| 1a2b3c4d5e6f | approved | | 2026-12-26 |
+| 6f5e4d3c2b1a | refused | 1a2b3c4d5e6f already covers Azure | 2026-12-26 |
+```
+
+Approve by merging. A proposal you leave out of the `SKILL.md` is a refusal, even without a line in `decisions.md`. The router stops comparing new items with it:
 
 ```bash
-git commit -am "Review: accept 1a2b3c4d5e6f"
+git add -A && git commit -m "Review: accept 1a2b3c4d5e6f, refuse 6f5e4d3c2b1a"
 git switch main && git pull && git merge --no-ff proposals && git push origin main proposals
 ```
 
@@ -707,8 +719,11 @@ DROP ROLE IF EXISTS BRAIN_ROUTER_ROLE;
 
 ## Known limits
 
-- **CoCo drafts a claim, not the skill text.** It sees the names and descriptions of the skills, not their content, so it cannot tell that a claim is already in a skill. The owner writes the change.
-- **News and findings are routed separately.** They meet in the same branch, but the router does not compare a finding with a release note.
+- **CoCo drafts a claim, not the skill text.** It sees the names and descriptions of the skills and their claim lines, not the rest of their content. The owner writes the change.
+- **An overlap is an opinion.** CoCo can miss one, or see one that is not there. Refused proposals are not in the list, so a similar item can come back without a note.
+- **The comparison is capped.** A prompt holds 30 claims of at most 1,000 characters, those that share most words with the title and the page. The review page says how many were compared, for example `30 of 42`. Beyond 30, a duplicate written in other words can be left out.
+- **Approved claims leave Pi 2 with every news item**, those from a lab included. The denylist runs on the consultant's laptop, not on the text that the owner writes in a `SKILL.md`.
+- **News and findings are routed separately.** They meet in the same branch. A news item is compared with approved claims, lab ones included, but not with findings that wait for a review. A finding is never compared with a news item.
 - **Findings are regrouped as a whole**, up to 100. After a new finding, the groups already reviewed appear again on the page.
 - **The lab is declared, not proven.** The signature shows who declared it.
 - **Sovereign means storage and control, not inference.** The models run in Snowflake.
@@ -722,6 +737,7 @@ Snowflake documentation, checked on 22 and 25 December 2026: [CoCo CLI](https://
 
 | Version | Date | Change |
 |---|---|---|
+| 0.5 | 2026-12-25 | A news item is compared with the approved claims and the pending news proposals. The review page shows the overlap and the related claims, and nothing is rejected for it. `proposals/decisions.md` records each decision. `--no-save` added to `route_one.py` |
 | 0.4 | 2026-12-25 | Phases 0 to G run on the two Pis. Status table updated, quick skill test added to step G.3 |
 | 0.3 | 2026-12-25 | First real calls from a Pi 5 with CoCo CLI 1.2.70. More tools removed (search, subagents, cron, skills). Stricter tool check in step D.3. Wrong account added to Troubleshooting |
 | 0.2 | 2026-12-25 | Review before the module enters the repo. SQL tool removed under its current name, `sql_execute`. Quote check ignores spacing. Digest works without the export helper. Phase A, the test of Phase C and the denylist step rewritten. Checks added for `AllowUsers`, Tailscale SSH and shared IPv4 |

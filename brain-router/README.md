@@ -2,12 +2,13 @@
 
 A small "company brain" for a consulting firm, on two Raspberry Pis and Snowflake. Public release notes and signed lab findings go in, CoCo sorts them, a person approves, and versioned skills come out.
 
-**Status: prototype.** It ran end to end on the two Pis on 25 December 2026, with the real CoCo CLI. It has not run unattended for long yet. Follow [guide.md](./guide.md) to install it.
+**Status: prototype.** It ran end to end on the two Pis on 25 December 2026, with the real CoCo CLI. The overlap check came after that run. It has not run unattended for long yet. Follow [guide.md](./guide.md) to install it.
 
 | File | Role |
 |---|---|
 | [`candidate_export.py`](../snowflake-notifier/candidate_export.py), in the notifier folder | Notifier: export the news to the inbox |
 | `route_one.py` | Route one news item: fetch the page, ask CoCo, check the quote |
+| `known_claims.py` | List the approved claims and pending proposals, to flag overlaps |
 | `findings.py`, `submit_finding.py` | Consultant: lab gate, signature, denylist |
 | `route_findings.py` | Group the findings, count the authors, show contradictions |
 | `run_daily.py` | The morning run: both of the above, then Git branch and ntfy |
