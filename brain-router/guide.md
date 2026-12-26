@@ -10,7 +10,12 @@ It is written for the project that manages the two Raspberry Pis and needs no ot
 
 **State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: a week of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account. The overlap check of version 0.5 was then tried on Pi 2 with one known duplicate: the real CoCo answered `duplicate` with the expected id three times out of three, in about 13 seconds each. Its other answers have been seen only with a simulated CoCo. The first run started by the timer was on 26 December: it ended with `Result=success` and three new proposals.
 
-The recheck and the retirement of claims (version 0.6) are tested with a simulated CoCo and simulated pages only. They have not run on Pi 2 yet.
+**State of the recheck (version 0.6), 26 December 2026.** Two tests were started by hand on Pi 2, before any claim was due:
+
+- *Forced, on the approved claims.* The 7 documented claims were checked on the real pages. All 7 were confirmed by the preview banner, without CoCo.
+- *Staged, on a temporary copy of the skills.* Two outdated claims were added. The router flagged both, with the real pages and two calls to the real CoCo. One was retired and one updated by a script that played the owner, and the next zip no longer had the retired claim.
+
+Seen only with a simulated CoCo or simulated pages: the verdicts `gone` and `still_supported`, a page that cannot be read, a lab that is due or was run again, the reminder. Not seen yet: a recheck started by the timer, and a claim that became outdated by itself.
 
 ---
 
@@ -47,13 +52,13 @@ All calls to Snowflake start from Pi 2. No port is opened to the internet.
 | Router | Pi 2 | **Runs** with the real CoCo, by hand and under systemd | D, F |
 | CoCo in ACME's Snowflake | Personal account | **Runs**, with a service user that sees no data | B, D |
 | Human review | Git and ntfy on Pi 1 | **Runs.** The decision itself is manual | F, G |
-| Recheck of approved claims | Pi 2 | **Simulated only**, see step G.4 | G |
+| Recheck of approved claims | Pi 2 | **Forced and staged runs only**, see step G.4 | G |
 | ACME Consulting skills | Pi 2 | **Created**, with 8 approved claims. The names are still fictitious | E, G |
 | CoCo in the client's Snowflake | Laptop | **To do by hand** | G |
 | Consultants | Laptops | **One today.** See the conditions before a second one joins | E |
 | Lab | Snowflake trial account | **Exists, manual.** The router checks that it is declared | E |
 
-"Runs" means that it worked on the Pis on 25 December 2026. It does not say how it behaves over weeks.
+"Runs" means that it worked on the Pis on 25 or 26 December 2026. It does not say how it behaves over weeks.
 
 ### What goes where
 
