@@ -226,7 +226,7 @@ Unlike the notifier (pull-based, zero public exposure), this one deliberately op
 
 → [Module README](./brain-router/README.md) · [Full setup guide](./brain-router/guide.md)
 
-A small "company brain" for a consulting firm. Public Snowflake news from the notifier and signed lab findings go into a private inbox on Pi 2. CoCo, Snowflake's coding agent, sorts them. A person approves each claim in Git, and the result is a set of versioned skills that CoCo can load.
+A small "company brain" for a consulting firm. Public Snowflake news from the notifier and signed lab findings go into a private inbox on Pi 2. CoCo, Snowflake's coding agent, sorts them. A person approves each claim in Git, and the result is a set of versioned skills that CoCo can load. Approved claims are checked again later, and their owner can retire them.
 
 It ran end to end on the two Pis on 25 December 2026, but has not run unattended for long yet. All calls start from Pi 2, and no port is opened to the internet.
 
@@ -305,11 +305,12 @@ pi-homelab/
 │   ├── README.md                          ← module summary
 │   ├── guide.md                           ← complete setup guide
 │   ├── route_one.py, route_findings.py    ← routing through CoCo, with checks
+│   ├── recheck.py, pages.py               ← recheck of the approved claims
 │   ├── run_daily.py                       ← the morning run
 │   ├── findings.py, submit_finding.py     ← signed findings
 │   ├── seed_skills.py, build_zips.sh      ← skills and their zips
 │   ├── skills.json, owners.json           ← fictitious names
-│   ├── demo.py, tests/
+│   ├── demo.py, demo_recheck.py, tests/
 │   └── systemd/                           ← service + daily 08:30 timer
 │
 └── snowflake-sql-fixer/

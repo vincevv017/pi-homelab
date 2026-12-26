@@ -4,6 +4,7 @@ Read from the router's clone of the skills repository, never written.
     approved  a line of skills/*/SKILL.md on main, "- <claim> Evidence: <kind>, <id>."
     pending   a news proposal on the proposals branch, or routed but not pushed yet
 A proposal that reached main was reviewed: it is approved if a SKILL.md cites it, else refused.
+One line is one claim, even if it cites several ids. Its first id names it.
 """
 
 import json
@@ -17,7 +18,8 @@ DECISIONS = "proposals/decisions.md"
 
 MAIN, PROPOSALS = "origin/main", "origin/proposals"
 PROPOSAL_FILE = re.compile(r"proposals/([0-9a-f]{12})\.json")
-REFUSED = re.compile(r"^\|\s*([0-9a-f]{12})\s*\|\s*refused\s*\|", re.MULTILINE | re.IGNORECASE)
+DECISION = re.compile(r"^\|\s*([0-9a-f]{12})\s*\|\s*(approved|refused|confirmed|updated|retired)"
+                      r"\s*\|(.*)$", re.MULTILINE | re.IGNORECASE)
 
 
 def git(repo, *args):
@@ -42,9 +44,39 @@ def parse_skill(text, skill):
         claim, found, evidence = line.rpartition(" Evidence: ")
         ids = re.findall(r"\b[0-9a-f]{12}\b", evidence)
         if found and ids and claim.startswith("- "):
-            claims += [{"id": i, "state": "approved", "skill": skill, "text": claim[2:].strip()}
-                       for i in ids]
+            claims.append({"id": ids[0], "ids": ids, "state": "approved", "skill": skill,
+                           "kind": evidence.split(",")[0].strip().lower(),
+                           "text": claim[2:].strip()})
     return claims
+
+
+def parse_decisions(text):
+    """Return the lines of decisions.md in order: (id, decision, date or "")."""
+    return [(m[1], m[2].lower(), (re.findall(r"\d{4}-\d{2}-\d{2}", m[3]) or [""])[-1])
+            for m in DECISION.finditer(text or "")]
+
+
+def decisions(repo, ref=MAIN):
+    return parse_decisions(git(repo, "show", f"{ref}:{DECISIONS}"))
+
+
+def approved(repo):
+    """Return the claims of every SKILL.md on main, those marked as retired included."""
+    known = {}
+    for path in files(repo, MAIN, "skills"):
+        if path.endswith("/SKILL.md"):
+            for claim in parse_skill(git(repo, "show", f"{MAIN}:{path}") or "", path.split("/")[1]):
+                if claim["id"] in known:   # two lines with the same evidence
+                    known[claim["id"]]["text"] += f" {claim['text']}"
+                else:
+                    known[claim["id"]] = claim
+    return list(known.values())
+
+
+def retired(repo):
+    """Return the ids whose last decision on main is "retired"."""
+    last = {cid: decision for cid, decision, _ in decisions(repo)}
+    return {cid for cid, decision in last.items() if decision == "retired"}
 
 
 def pending_claim(text):
@@ -54,7 +86,7 @@ def pending_claim(text):
             return None
         answer = data["answer"]
         claim, conditions = answer["claim"].strip(), answer["conditions"].strip()
-        return {"id": data["id"], "state": "pending", "skill": answer["skill"],
+        return {"id": data["id"], "ids": [data["id"]], "state": "pending", "skill": answer["skill"],
                 "text": f"{claim} Conditions: {conditions}" if conditions else claim}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None   # a damaged file must not stop the router
@@ -64,24 +96,23 @@ def load(repo, proposals_dir):
     """Return every known claim, or None if the skills repository cannot be read."""
     if git(repo, "rev-parse", "--verify", "--quiet", MAIN) is None:
         return None
-    known = {}
-    for path in files(repo, MAIN, "skills"):
-        if path.endswith("/SKILL.md"):
-            for claim in parse_skill(git(repo, "show", f"{MAIN}:{path}") or "", path.split("/")[1]):
-                known.setdefault(claim["id"], claim)
+    claims, gone = approved(repo), retired(repo)
+    cited = {i for claim in claims for i in claim["ids"]}
+    known = [c for c in claims if not gone & set(c["ids"])]
 
     done = {m[1] for p in files(repo, MAIN, "proposals") if (m := PROPOSAL_FILE.fullmatch(p))}
     for ref in (MAIN, PROPOSALS):
-        done |= set(REFUSED.findall(git(repo, "show", f"{ref}:{DECISIONS}") or ""))
-    waiting = {m[1]: git(repo, "show", f"{PROPOSALS}:{p}") or "" for p in files(repo, PROPOSALS, "proposals")
+        done |= {cid for cid, decision, _ in decisions(repo, ref) if decision == "refused"}
+    waiting = {m[1]: git(repo, "show", f"{PROPOSALS}:{p}") or ""
+               for p in files(repo, PROPOSALS, "proposals")
                if (m := PROPOSAL_FILE.fullmatch(p)) and m[1] not in done}
     for path in sorted(Path(proposals_dir).glob("*.json")):   # routed since the last push
         if re.fullmatch(r"[0-9a-f]{12}", path.stem) and path.stem not in done:
             waiting.setdefault(path.stem, path.read_text(encoding="utf-8"))
     for text in waiting.values():
-        if (claim := pending_claim(text)) and claim["id"] not in known:
-            known[claim["id"]] = claim
-    return list(known.values())
+        if (claim := pending_claim(text)) and claim["id"] not in cited:
+            known.append(claim)
+    return known
 
 
 def words(text):

@@ -1,14 +1,16 @@
 # Brain Router: Implementation Guide
 
-**Version:** 0.5 (prototype)  
-**Date:** 2026-12-25  
+**Version:** 0.6 (prototype)  
+**Date:** 2026-12-26  
 **Runs on:** Pi 2, with ntfy on Pi 1 and a paid Snowflake account
 
 This guide adds a small "company brain" to the existing homelab. It collects public Snowflake news and consultants' findings, lets CoCo (Snowflake's coding agent) sort them, has a person approve them, and publishes them as skills that CoCo then uses on engagements.
 
 It is written for the project that manages the two Raspberry Pis and needs no other document. Names are fictitious: ACME Consulting is the firm, and Ana, Ben and Chloe are its consultants. The prototype uses public documents and generated data only.
 
-**State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: several days of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account. The overlap check of version 0.5 was then tried on Pi 2 with one known duplicate: the real CoCo answered `duplicate` with the expected id three times out of three, in about 13 seconds each. Its other answers (`extends`, `contradicts`) have been seen only with a simulated CoCo.
+**State on 25 December 2026.** Phases 0 to G were run once by hand on the two Pis, with CoCo CLI 1.2.70 and a real Snowflake account: 11 news items and one signed finding were routed, 8 of the first 9 proposals were approved, and CoCo used an approved claim in a session. The router was also started once by systemd. Not seen yet: a week of unattended runs, a failure alert, a real contradiction between two consultants, and use in a client's account. The overlap check of version 0.5 was then tried on Pi 2 with one known duplicate: the real CoCo answered `duplicate` with the expected id three times out of three, in about 13 seconds each. Its other answers have been seen only with a simulated CoCo. The first run started by the timer was on 26 December: it ended with `Result=success` and three new proposals.
+
+The recheck and the retirement of claims (version 0.6) are tested with a simulated CoCo and simulated pages only. They have not run on Pi 2 yet.
 
 ---
 
@@ -45,6 +47,7 @@ All calls to Snowflake start from Pi 2. No port is opened to the internet.
 | Router | Pi 2 | **Runs** with the real CoCo, by hand and under systemd | D, F |
 | CoCo in ACME's Snowflake | Personal account | **Runs**, with a service user that sees no data | B, D |
 | Human review | Git and ntfy on Pi 1 | **Runs.** The decision itself is manual | F, G |
+| Recheck of approved claims | Pi 2 | **Simulated only**, see step G.4 | G |
 | ACME Consulting skills | Pi 2 | **Created**, with 8 approved claims. The names are still fictitious | E, G |
 | CoCo in the client's Snowflake | Laptop | **To do by hand** | G |
 | Consultants | Laptops | **One today.** See the conditions before a second one joins | E |
@@ -62,7 +65,7 @@ All calls to Snowflake start from Pi 2. No port is opened to the internet.
 | Private, Pi 2 only (`~/brain`, `/srv/brain`) | Inbox, findings, proposals, real owners, public keys of consultants, skills, zips |
 | Private, Pi 2 config files, mode 600 | Snowflake token, ntfy token |
 | Laptop | Private signing key, denylist of client names, a copy of the skills |
-| Sent to Snowflake | The prompt: public page text, finding text without author names, skill names and descriptions, and with each news item the text of up to 30 approved claims and pending news proposals. Approved claims include those that come from a lab. The code cuts everything from `Evidence:` on, so author names stay on Pi 2 |
+| Sent to Snowflake | The prompt: public page text, finding text without author names, skill names and descriptions, and with each news item the text of up to 30 approved claims and pending news proposals. Approved claims include those that come from a lab. The code cuts everything from `Evidence:` on, so author names stay on Pi 2. In a recheck: the text of one documented claim and its page. Lab claims are not sent for a recheck |
 | Never anywhere in this system | Client data, client names, engagement documents |
 
 ---
@@ -491,6 +494,12 @@ python3 /path/to/pi-homelab/brain-router/submit_finding.py /tmp/finding.json \
 git add findings lab && git commit -m "New finding" && git push
 ```
 
+To run the lab of an approved claim again, send a finding with one more field. It names the finding that the claim cites, and says what the new run showed, `confirms` or `contradicts`:
+
+```json
+  "rechecks": {"id": "1a2b3c4d5e6f", "result": "confirms"}
+```
+
 The denylist stays on the laptop. It does not read the lab script, so read that yourself before you push.
 
 Expected: `Sent: findings/<id>.json`, next to a `.sig` file.
@@ -530,6 +539,16 @@ install -m 600 ~/pi-homelab/brain-router/brain-router.env.example ~/.config/brai
 nano ~/.config/brain-router/env
 ```
 
+The settings of the recheck (step G.4) have these values if they are not in the file:
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `RECHECK_DAYS` | 30 | Age at which a documented claim is checked again |
+| `LAB_RECHECK_DAYS` | 180 | Age at which a lab must be run again |
+| `MAX_RECHECKS` | 5 | Claims checked per run. It costs no credits |
+| `MAX_RECHECK_CALLS` | 2 | CoCo calls for rechecks per run, on top of `MAX_CANDIDATES` |
+| `RECHECK_REMIND_DAYS` | 14 | Days before a reminder, if the owner did not decide |
+
 ### F.3 First run by hand
 
 ```bash
@@ -541,8 +560,9 @@ What the run does:
 
 1. It routes the best waiting news items, at most `MAX_CANDIDATES`, with one CoCo call each.
 2. It pulls the findings. If something is new, it regroups all of them in one CoCo call.
-3. It commits the new proposals to the `proposals` branch, with a page for the owners in `proposals/review/<date>.md`.
-4. It sends one ntfy message with the number of proposals, and no content.
+3. It rechecks the approved claims that are due (step G.4).
+4. It commits the new proposals and the claims to decide to the `proposals` branch, with a page for the owners in `proposals/review/<date>.md`.
+5. It sends one ntfy message with the number of entries, and no content.
 
 It never touches `main`. Expected: `exit 0`, a commit `Proposals <date>: N to review`, and a message on the phone. A second run right after says `No new finding.` and routes the next news items.
 
@@ -601,7 +621,7 @@ Write the claims you accept into the `SKILL.md`, by hand. For example:
 
 Keep this format, on one line: the router reads the claims it compares from these lines. Everything before `Evidence:` is sent to Snowflake later, so no person or client name goes there.
 
-Then write one line per proposal in `proposals/decisions.md`. The router creates the file with its first proposals and never changes it afterwards. For a finding, use the finding id. The reason of a refusal is the part nobody can find again later:
+Then write one line per proposal in `proposals/decisions.md`. The router creates the file with its first proposals and never changes it afterwards. For a finding, use the finding id. The reason of a refusal is the part nobody can find again later. The file has five decisions: `approved` and `refused` for a proposal, `confirmed`, `updated` and `retired` for a recheck (step G.4). Always add lines at the end, the last one wins:
 
 ```markdown
 | 1a2b3c4d5e6f | approved | | 2026-12-26 |
@@ -625,6 +645,8 @@ bash ~/pi-homelab/brain-router/build_zips.sh ~/brain/skills-repo ~/brain/dist
 ```
 
 Expected: one zip per skill, named after the version, for example `acme-agents-4f2c1ab.zip`.
+
+A zip never changes after it is loaded. A retired claim stays in the copies that consultants already have, until they load the new version (step G.3). Tell them when you retire something that matters.
 
 ### G.3 Load the skills in CoCo
 
@@ -656,6 +678,68 @@ In the session, `/skill list` must show `acme-agents`.
 - The skills stay on the consultant's laptop. Do not publish them to a stage in the client's account, or the client gets a copy. The text of a loaded skill is still sent to the model through the client's account.
 
 What the consultant learns there goes back to step E.5: lab first, on generated data, then the inbox. That closes the loop.
+
+### G.4 Recheck what was approved, and retire it
+
+A claim that was true in December can be false in March. The router looks again, the owner decides, and nothing is retired automatically.
+
+**What starts a recheck**
+
+| Claim | Checked | What the router does |
+|---|---|---|
+| Documented, marked preview, and its documentation page is known | After 30 days | Looks for the banner `Preview Feature` on that page. Still there: confirmed. Gone: CoCo compares, and the owner always decides |
+| Documented, all others | After 30 days | Looks for the approved quote on the source page. Still there: confirmed. Gone: CoCo answers `still_supported`, `changed` or `gone`, with a new quote that the code checks |
+| Any, when a news item `supersedes` or `contradicts` it | The same morning | Puts the claim in front of the owner, with the news item. No extra CoCo call |
+| Lab | After 180 days | Asks for the lab to be run again, and names the script. The claim is not sent to CoCo |
+
+The router finds the documentation page of a preview through the links of its release note. It does this when it routes the item, or on the next run for claims approved before version 0.6.
+
+**What you see.** Claims that need a decision are on the review page, first in the list:
+
+```markdown
+## [recheck: preview banner gone] acme-agents, for ben
+
+The Cortex Agent code execution tool is in public preview. Conditions: Preview. (1a2b3c4d5e6f)
+
+- What changed: <CoCo's sentence> (CoCo: changed)
+- Old quote: "The Cortex Agent code execution tool is now in public preview."
+- New quote: "<a passage of the page today>"
+- Source: https://docs.snowflake.com/en/user-guide/...
+- Answer in decisions.md: 1a2b3c4d5e6f, confirmed, updated or retired
+```
+
+Confirmations send no message. `proposals/recheck.md` lists the last check of every claim, and what confirmed it. It goes out with the next proposals, or alone at most once a week.
+
+**What you do.** Open the source, then choose one answer. Change `SKILL.md` and add the line to `proposals/decisions.md` in the same commit, on `main`:
+
+| Decision | In `SKILL.md` | Effect |
+|---|---|---|
+| `confirmed` | Nothing | The clock starts again |
+| `updated` | Rewrite the line, keep its id | The clock starts again, and the new quote becomes the proof |
+| `retired` | Remove the line | The claim is not checked, compared or put in a zip any more. Git and `decisions.md` keep the trace |
+
+```markdown
+| 1a2b3c4d5e6f | updated | Generally available since October | 2026-12-26 |
+| 6f5e4d3c2b1a | retired | The feature was removed | 2026-12-26 |
+```
+
+Then build the zips again (step G.2). A claim that waits for you is not checked again. A reminder comes after 14 days.
+
+**For a lab claim**, the new finding (step E.5) appears as `[recheck: lab confirms]` or `[recheck: lab contradicts]`. To keep the claim, add the new id at the end of its line. Its date then becomes the last check:
+
+```markdown
+- <the claim>. Conditions: <settings>. Evidence: lab, ana 2026-12-25, 1a2b3c4d5e6f, 9f8e7d6c5b4a.
+```
+
+**To try it on Pi 2** without waiting 30 days and without changing anything:
+
+```bash
+( set -a; . ~/.config/brain-router/env; set +a; export MAX_RECHECKS=50
+  python3 ~/brain/router/recheck.py --force --no-save
+  cd ~/pi-homelab/brain-router && python3 demo_recheck.py --real --copy ~/brain/skills-repo )
+```
+
+The first command checks your documented claims on the real pages. The second one works on a temporary copy of your skills: it adds two outdated claims, lets the router find them, retires one, updates the other, and builds the zips. It uses two CoCo calls.
 
 **Phase G complete when:** one approved claim, from a proposal, is used by CoCo in a session.
 
@@ -699,7 +783,8 @@ DROP ROLE IF EXISTS BRAIN_ROUTER_ROLE;
 
 - **Token, every 90 days.** Run `ALTER USER BRAIN_ROUTER_SVC ROTATE PROGRAMMATIC ACCESS TOKEN BRAIN_PI2;` and paste the new secret into `connections.toml`.
 - **Backup.** Nothing backs up `/srv/brain` yet. Add it to whatever protects Pi 2 today, or copy it to Pi 1.
-- **Update of the code.** Repeat the `install` line of step D.3.
+- **Update of the code.** Repeat the `install` line of step D.3. For version 0.6, also repeat the `for` loop and the `daemon-reload` of step F.4: the service now has one hour, because a run can make more CoCo calls.
+- **Recheck state.** `~/brain/recheck.json` remembers the last checks. If it is lost, the router starts again from the proposals, the findings and `decisions.md`.
 
 ## Troubleshooting
 
@@ -715,6 +800,9 @@ DROP ROLE IF EXISTS BRAIN_ROUTER_ROLE;
 | `cortex: command not found` under systemd only | Check `CORTEX_BIN` and `PATH` in `~/.config/brain-router/env` |
 | `git pull failed` under systemd only | The router key is missing or the host key changed. Run `git -C ~/brain/findings-repo pull` by hand |
 | `signature is not from ana` | The name in `allowed_signers` differs from `author`, or the file was changed after signing |
+| `recheck.json is damaged` | Delete the file. Only the dates of automatic confirmations are lost |
+| A line in `decisions.md` has no effect | It is not on `main` yet, the id is wrong, or the decision is not one of the five words |
+| `finding ... rechecks ..., which no skill cites` | The id in `rechecks` is not in the `Evidence:` part of any claim. Send the finding again with the right id |
 | No message on the phone, but the branch has a new commit | Token, or the subscription to `brain_review`. The journal shows the HTTP error |
 
 ## Known limits
@@ -724,6 +812,12 @@ DROP ROLE IF EXISTS BRAIN_ROUTER_ROLE;
 - **The comparison is capped.** A prompt holds 30 claims of at most 1,000 characters, those that share most words with the title and the page. The review page says how many were compared, for example `30 of 42`. Beyond 30, a duplicate written in other words can be left out.
 - **Approved claims leave Pi 2 with every news item**, those from a lab included. The denylist runs on the consultant's laptop, not on the text that the owner writes in a `SKILL.md`.
 - **News and findings are routed separately.** They meet in the same branch. A news item is compared with approved claims, lab ones included, but not with findings that wait for a review. A finding is never compared with a news item.
+- **A release note does not change when a feature leaves preview.** Snowflake publishes a second note and keeps the first. On 26 December 2026, 32 features had both notes under the same name: all 32 preview notes were still online and still said preview. So a quote found on a release note proves only that the announcement is unchanged, and `recheck.md` says so.
+- **The banner covers part of the previews.** On the same day, the router found a page with the banner for 61 of the 104 preview notes that have no GA note of the same name, and for none of the 32 features that have one. This compares features at one date. Nobody watched a single page lose its banner. For the other previews, only a news item can reopen the claim.
+- **A GA announcement must reach the router.** The notifier has to select it, the run has to route it (`MAX_CANDIDATES`), and CoCo has to answer `supersedes` or `contradicts`.
+- **`still_supported` is CoCo's opinion.** If a quote was only reworded, CoCo can confirm the claim without the owner. The code checks that the new quote is on the page, and `recheck.md` shows `CoCo` in that line.
+- **A page can be right and incomplete.** The recheck does not find a limit that is documented elsewhere. Sources that were routed from a feed excerpt are reported once, then left to the owner.
+- **Whether a new lab run confirms a claim is declared by the consultant**, like the lab itself.
 - **Findings are regrouped as a whole**, up to 100. After a new finding, the groups already reviewed appear again on the page.
 - **The lab is declared, not proven.** The signature shows who declared it.
 - **Sovereign means storage and control, not inference.** The models run in Snowflake.
@@ -737,6 +831,7 @@ Snowflake documentation, checked on 22 and 25 December 2026: [CoCo CLI](https://
 
 | Version | Date | Change |
 |---|---|---|
+| 0.6 | 2026-12-26 | Approved claims are checked again: preview banner, quote on the page, news that replaces them, lab older than 180 days. The owner answers `confirmed`, `updated` or `retired` in `decisions.md`. `recheck.md` lists the last checks. One line with several ids now counts as one claim. The service has one hour instead of 30 minutes |
 | 0.5 | 2026-12-25 | A news item is compared with the approved claims and the pending news proposals. The review page shows the overlap and the related claims, and nothing is rejected for it. `proposals/decisions.md` records each decision. `--no-save` added to `route_one.py` |
 | 0.4 | 2026-12-25 | Phases 0 to G run on the two Pis. Status table updated, quick skill test added to step G.3 |
 | 0.3 | 2026-12-25 | First real calls from a Pi 5 with CoCo CLI 1.2.70. More tools removed (search, subagents, cron, skills). Stricter tool check in step D.3. Wrong account added to Troubleshooting |

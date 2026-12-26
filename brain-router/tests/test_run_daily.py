@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
+import recheck  # noqa: E402
 import route_findings  # noqa: E402
 import route_one  # noqa: E402
 import run_daily  # noqa: E402
@@ -62,6 +63,7 @@ def brain(tmp_path, monkeypatch):
     monkeypatch.setattr(route_findings, "FINDINGS_DIR", findings / "findings")
     monkeypatch.setattr(route_findings, "ALLOWED_SIGNERS", tmp_path / "signers")
     monkeypatch.setattr(route_findings, "OWNERS_FILE", tmp_path / "owners.json")
+    monkeypatch.setattr(recheck, "STATE_FILE", tmp_path / "recheck.json")
     monkeypatch.setattr(run_daily, "FINDINGS_REPO", findings)
     monkeypatch.setattr(run_daily, "SKILLS_REPO", skills)
     monkeypatch.setattr(run_daily, "LAST_FINDINGS", tmp_path / ".last")

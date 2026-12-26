@@ -11,4 +11,4 @@ EnvironmentFile=/home/YOUR_PI2_USERNAME/.config/brain-router/env
 ExecStart=/usr/bin/python3 /home/YOUR_PI2_USERNAME/brain/router/run_daily.py
 StandardOutput=journal
 StandardError=journal
-TimeoutStartSec=1800
+TimeoutStartSec=3600
