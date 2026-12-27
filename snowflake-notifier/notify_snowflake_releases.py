@@ -7,6 +7,7 @@ Changelog:
   2026-05-09  Added digest page generation (guide: Snowflake_Notifier_Digest_Page_20260509.md)
   2026-05-25  Fix: bypass 24h time filter for html_scrape sources (release notes now dedupe-gated only)
   2026-06-02  Implement render_digest() + ntfy Click/Actions headers (digest button was never wired up)
+  2026-12-25  Optional export of the items to the brain-router inbox (INBOX_DIR, off by default)
 """
 
 import json
@@ -53,6 +54,7 @@ SHORT_URL_CACHE_FILE = STATE_DIR / "short_url_cache.json"
 DIGEST_DIR      = Path(os.environ.get("DIGEST_DIR",
                     str(Path.home() / "openwebui/digest")))
 DIGEST_BASE_URL = os.environ.get("DIGEST_BASE_URL", "")   # e.g. https://<hostname>.<tailnet>.ts.net
+INBOX_DIR       = os.environ.get("INBOX_DIR", "")   # empty = no export to the brain inbox
 TEMPLATES_DIR   = Path(os.environ.get("TEMPLATES_DIR", "/etc/snowflake-notifier/templates"))
 
 OLLAMA_TIMEOUT      = 240   # seconds per generate call
@@ -637,6 +639,16 @@ def main():
     for item in top_5 + additional:
         item["short_url"] = shorten_url(item["url"], short_url_cache)
     save_json(SHORT_URL_CACHE_FILE, short_url_cache)
+
+    # Export to the brain inbox — optional, must never block the digest
+    if INBOX_DIR:
+        try:
+            # Imported here so the digest still works if the helper is not installed.
+            from candidate_export import export_candidates
+            written = export_candidates(top_5 + additional, INBOX_DIR)
+            log.info("Inbox export: %d new candidate(s) in %s", written, INBOX_DIR)
+        except Exception as e:
+            log.warning("Inbox export failed — digest continues: %s", e)
 
     # Render digest page (before posting so URL is ready when notification fires)
     digest_url = ""

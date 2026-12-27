@@ -2,3 +2,15 @@
 ntfy-alert.env
 *.env
 !*.env.example
+
+# Python
+__pycache__/
+.pytest_cache/
+
+# brain-router: private data, never in this public repo
+brain/
+findings-repo/
+skills-repo/
+*.zip
+allowed_signers
+denylist*
