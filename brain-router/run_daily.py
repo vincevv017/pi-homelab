@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The morning run: route what is new, push the proposals to Git, tell the owners.
+"""The morning run: route what is new, recheck what is old, push to Git, tell the owners.
 
     run_daily.py            full run, uses CoCo credits
     run_daily.py --no-coco  only publish the proposals that already exist
@@ -13,12 +13,13 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import requests
 
 import known_claims
+import recheck
 import route_findings
 import route_one
 from route_one import RouteError
@@ -31,11 +32,14 @@ NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "")
 BRANCH = "proposals"
 DECISIONS_HEADER = """# Decisions
 
-One line per proposal, filled in by the owner during the review. Write the reason of every refusal.
+One line per decision, added at the end by the owner. Always write the reason of a refusal or a
+retirement. For a new proposal: approved or refused. For a recheck: confirmed, updated or retired.
 
-| id | decision (approved or refused) | reason | date |
+| id | decision | reason | date (YYYY-MM-DD) |
 |---|---|---|---|
 """
+TABLE = "proposals/recheck.md"
+TABLE_DAYS = 7   # confirmations alone are published at most this often
 LAST_FINDINGS = route_one.BRAIN_DIR / ".last_findings_commit"
 
 
@@ -92,6 +96,22 @@ def route_new_findings():
     return 0
 
 
+def recheck_claims():
+    """Check the approved claims that are due. A bug here must not stop the other steps."""
+    try:
+        if not known_claims.refresh(SKILLS_REPO):
+            log(f"WARNING: could not update {SKILLS_REPO}, decisions may be missed")
+        state = recheck.load_state()
+        try:
+            return recheck.run(state, log=log)[0]
+        finally:
+            recheck.save_state(state)
+    except RouteError:
+        raise
+    except Exception as exc:
+        raise RouteError(f"recheck failed: {type(exc).__name__}: {exc}") from exc
+
+
 def quoted(text):
     return " ".join(str(text).split())
 
@@ -113,10 +133,38 @@ def overlap_lines(overlap):
                      for c in overlap["related"]]
 
 
-def review_page(new_candidates, findings):
+def recheck_lines(item, owner):
+    """One approved claim that waits for its owner."""
+    entry = item["open"]
+    title = "recheck due" if entry["kind"] == "due" else f"recheck: {entry['kind']}"
+    lines = [f"## [{title}] {item['skill']}, for {owner}", "",
+             f"{quoted(item['text'])} ({', '.join(item['ids'])})", ""]
+    if entry["shown_on"]:
+        lines.append(f"- Reminder: waiting since {entry['since']}")
+    if entry["kind"] == "due":
+        lines.append(f"- Lab last run on {entry['ran_on']}. "
+                     f"Run it again: {quoted(entry['script'])}")
+    if finding := entry.get("finding"):
+        lines.append(f"- {finding['author']} ({finding['id']}, "
+                     f"lab {finding['lab']['reproduced_on']}): {quoted(finding['claim'])} "
+                     f"Conditions: {quoted(finding['conditions'])} "
+                     f"Observed: {quoted(finding['observed'])}")
+    if entry.get("news"):
+        lines.append(f"- News {entry['news']}: {quoted(entry['news_claim'])}")
+    for label, key in (("What changed", "reason"), ("Not usable", "problem"),
+                       ("Old quote", "old_quote"), ("New quote", "new_quote"), ("Source", "url")):
+        if entry.get(key):
+            text = quoted(entry[key])
+            lines.append(f"- {label}: " + (f'"{text}"' if "quote" in key else text))
+    return lines + [f"- Answer in decisions.md: {item['id']}, confirmed, updated or retired", ""]
+
+
+def review_page(new_candidates, findings, rechecks=()):
     """What the owners read. The JSON files next to it hold the details."""
     owners = json.loads(route_findings.OWNERS_FILE.read_text(encoding="utf-8"))
     lines = [f"# To review, {date.today().isoformat()}", ""]
+    for item in rechecks:
+        lines += recheck_lines(item, owners.get(item["skill"], "nobody"))
     for p in findings:
         lines += [f"## [{p['status']}] {p['skill']}, for {p['owner']}", "",
                   quoted(p["claim"] or "Findings disagree: the owner decides."), "",
@@ -135,8 +183,26 @@ def review_page(new_candidates, findings):
     return "\n".join(lines)
 
 
+def write_table(state, target, busy):
+    """Write the table of last checks. Alone, it makes a commit at most once a week."""
+    text = recheck.table(state)
+    if not state["claims"] or (target.exists() and target.read_text(encoding="utf-8") == text):
+        return False
+    old = date.fromisoformat(state["table_on"]) if state["table_on"] else date.min
+    if not busy and target.exists() and date.today() - old < timedelta(days=TABLE_DAYS):
+        return False
+    target.write_text(text, encoding="utf-8")
+    return True
+
+
 def publish():
-    """Commit the new proposals on the proposals branch. Return how many need a review."""
+    """Commit what is new on the proposals branch. Return how many entries need a review."""
+    try:
+        state = recheck.load_state()
+    except RouteError as exc:   # the recheck step reports it, the proposals still go out
+        log(f"WARNING: {exc}")
+        state = {"claims": {}, "table_on": ""}
+    rechecks = recheck.to_show(state)
     git(SKILLS_REPO, "fetch", "--quiet", "--prune", "origin")
     base = "origin/main"
     remote = f"origin/{BRANCH}"
@@ -162,21 +228,31 @@ def publish():
         else:
             continue   # rejected and nothing_to_keep stay on the router
         shutil.copyfile(path, copy)
-    if not new and not findings:
+    count = len(new) + len(findings) + len(rechecks)
+    has_table = write_table(state, SKILLS_REPO / TABLE, busy=count > 0)
+    if not count and not has_table:
         return 0
-    page = target / "review" / f"{date.today().isoformat()}.md"
-    page.parent.mkdir(exist_ok=True)
-    text = review_page(new, findings)
-    if page.exists():   # a second run on the same day
-        text = page.read_text(encoding="utf-8") + "\n" + text
-    page.write_text(text, encoding="utf-8")
+    if count:
+        page = target / "review" / f"{date.today().isoformat()}.md"
+        page.parent.mkdir(exist_ok=True)
+        text = review_page(new, findings, rechecks)
+        if page.exists():   # a second run on the same day
+            text = page.read_text(encoding="utf-8") + "\n" + text
+        page.write_text(text, encoding="utf-8")
     decisions = SKILLS_REPO / known_claims.DECISIONS
     if not decisions.exists():
         decisions.write_text(DECISIONS_HEADER, encoding="utf-8")
-    count = len(new) + len(findings)
     git(SKILLS_REPO, "add", "proposals")
-    git(SKILLS_REPO, "commit", "--quiet", "-m", f"Proposals {date.today()}: {count} to review")
+    git(SKILLS_REPO, "commit", "--quiet", "-m",
+        f"Proposals {date.today()}: {count} to review" if count else "Last checks")
     git(SKILLS_REPO, "push", "--quiet", "origin", BRANCH)
+    # Only now: after a failed push, the same entries are written again on the next run.
+    for item in rechecks:
+        item["open"]["shown_on"] = date.today().isoformat()
+    if has_table:
+        state["table_on"] = date.today().isoformat()
+    if state["claims"]:
+        recheck.save_state(state)
     return count
 
 
@@ -186,7 +262,8 @@ def notify(count):
         log("NTFY_URL is empty: no push sent.")
         return
     try:
-        resp = requests.post(NTFY_URL, data=f"{count} proposal(s) on branch {BRANCH}".encode(),
+        text = f"{count} item(s) to review on branch {BRANCH}"
+        resp = requests.post(NTFY_URL, data=text.encode(),
                              headers={"Authorization": f"Bearer {NTFY_TOKEN}",
                                       "Title": "Brain: review needed", "Tags": "brain"},
                              timeout=15)
@@ -200,7 +277,8 @@ def main(argv=None):
     parser.add_argument("--no-coco", action="store_true", help="publish only, no CoCo call")
     args = parser.parse_args(argv)
     errors = 0
-    steps = [] if args.no_coco else [lambda: route_candidates(MAX_CANDIDATES), route_new_findings]
+    steps = [] if args.no_coco else [lambda: route_candidates(MAX_CANDIDATES), route_new_findings,
+                                    recheck_claims]
     for step in steps:   # one source failing must not stop the other, nor the review
         try:
             errors += step()
@@ -209,7 +287,7 @@ def main(argv=None):
             errors += 1
     try:
         count = publish()
-        log(f"{count} new proposal(s) to review.")
+        log(f"{count} new item(s) to review.")
         if count:
             notify(count)
     except RouteError as exc:

@@ -88,6 +88,7 @@ def test_a_claim_cannot_close_its_section():
 def test_duplicate_is_flagged_on_the_page_and_still_to_review(reviewed, monkeypatch):
     coco_says(monkeypatch, overlap="duplicate", related=[OLD], overlap_reason="Same behaviour.")
     add_candidate(reviewed, NEW)
+    monkeypatch.setattr(run_daily, "recheck_claims", lambda: 0)
     assert run_daily.main([]) == 0 and reviewed.sent == [1]
     saved = json.loads((reviewed.root / f"proposals/{NEW}.json").read_text())
     assert saved["status"] == "to_review" and saved["overlap"]["related"][0]["id"] == OLD

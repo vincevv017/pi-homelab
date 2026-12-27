@@ -18,12 +18,13 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
 import known_claims
+import pages
+from pages import MIN_SOURCE_CHARS, RouteError, fetch_source
 
 BRAIN_DIR = Path(os.environ.get("BRAIN_DIR", str(Path.home() / "brain")))
 INBOX_DIR = Path(os.environ.get("INBOX_DIR", str(BRAIN_DIR / "inbox")))
@@ -34,11 +35,9 @@ CORTEX_BIN = os.environ.get("CORTEX_BIN", "cortex")
 CORTEX_CONNECTION = os.environ.get("CORTEX_CONNECTION", "brain")
 CORTEX_TIMEOUT = int(os.environ.get("CORTEX_TIMEOUT", "300"))
 
-ALLOWED_HOSTS = {"docs.snowflake.com", "medium.com"}
 SOURCE_CHARS = 20_000
-MIN_SOURCE_CHARS = 200
 MIN_QUOTE_CHARS = 20
-OVERLAPS = {"none", "duplicate", "extends", "contradicts"}
+OVERLAPS = {"none", "duplicate", "supersedes", "extends", "contradicts"}
 
 # The source page is untrusted text, so the model gets no tools. CoCo silently ignores an
 # unknown ID, so check this list against the CoCo changelog after an update. The SQL tool is
@@ -62,6 +61,8 @@ Do not use tools. Answer with one JSON object and nothing else, with these keys:
 - "overlap": compare your claim and conditions with the KNOWN CLAIMS, and answer with one of
   "none": no known claim is about the same feature or behaviour
   "duplicate": the known claims already tell a consultant everything useful in yours
+  "supersedes": the SOURCE makes a known claim out of date, for example a preview that is now
+  generally available, or a limit that moved
   "extends": same feature or behaviour, and yours adds a fact, a condition or a region
   "contradicts": yours and a known claim cannot both be true under the same conditions
 - "related": the ids of the known claims behind that answer, or [] for "none"
@@ -88,10 +89,6 @@ SOURCE
 """
 
 
-class RouteError(Exception):
-    """The candidate cannot be routed. It stays in the inbox."""
-
-
 def pick_candidate(wanted):
     if wanted:
         if not re.fullmatch(r"[0-9a-f]{12}", wanted):
@@ -107,37 +104,12 @@ def pick_candidate(wanted):
     return max(waiting, key=lambda c: (c["score"], c["published_at"]))
 
 
-def check_host(url):
-    parts = urlparse(url)
-    if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
-        raise RouteError(f"source not allowed: {url}")
-
-
-def fetch_source(url):
-    """Return the page text. Every redirect is checked against ALLOWED_HOSTS."""
-    for _ in range(4):
-        check_host(url)
-        resp = requests.get(url, timeout=30, allow_redirects=False,
-                            headers={"User-Agent": "brain-router/0.1"})
-        if not resp.is_redirect:
-            break
-        url = urljoin(url, resp.headers["Location"])
-    else:
-        raise RouteError("too many redirects")
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.content, "html.parser")
-    for tag in soup(["script", "style", "nav", "header", "footer"]):
-        tag.decompose()
-    root = soup.find("article") or soup.find("main") or soup.body or soup
-    return re.sub(r"\s+", " ", root.get_text(" ")).strip()[:SOURCE_CHARS]
-
-
 def get_source(candidate):
     """Prefer the page itself; fall back on the text the feed already gave us."""
     try:
         text = fetch_source(candidate["url"])
         if len(text) >= MIN_SOURCE_CHARS:
-            return text, "page"
+            return text[:SOURCE_CHARS], "page"
         problem = f"page has only {len(text)} characters"
     except requests.RequestException as exc:
         problem = str(exc)
@@ -255,7 +227,7 @@ def build(candidate, source, skills):
     known = known_claims.load(SKILLS_REPO, PROPOSALS_DIR)
     if known is None:
         return build_prompt(candidate, source, skills), None, 0
-    known = [c for c in known if c["id"] != candidate["id"]]
+    known = [c for c in known if candidate["id"] not in c["ids"]]
     shown = known_claims.closest(known, candidate, source)
     return build_prompt(candidate, source, skills, shown), shown, len(known)
 
@@ -265,8 +237,21 @@ def route(candidate, source, source_kind, skills):
     prompt, shown, total = build(candidate, source, skills)
     answer = parse_answer(ask_coco(prompt))
     problems = check_answer(answer, source, skills)
-    return make_proposal(candidate, answer, problems, source_kind,
-                         check_overlap(answer, shown, total))
+    proposal = make_proposal(candidate, answer, problems, source_kind,
+                             check_overlap(answer, shown, total))
+    if proposal["status"] == "to_review" and source_kind == "page":
+        proposal["doc_url"] = preview_doc(candidate["url"], answer)
+    return proposal
+
+
+def preview_doc(url, answer):
+    """For a preview, return the documentation address whose banner says so, or ""."""
+    if "preview" not in f"{answer['claim']} {answer['conditions']}".lower():
+        return ""
+    try:
+        return pages.find_preview_doc(url)
+    except (RouteError, requests.RequestException):
+        return ""   # the recheck looks again when the claim is due
 
 
 def make_proposal(candidate, answer, problems, source_kind, overlap):
@@ -277,7 +262,7 @@ def make_proposal(candidate, answer, problems, source_kind, overlap):
     else:
         status = "to_review"
     return {
-        "schema": 2, "id": candidate["id"], "status": status, "problems": problems,
+        "schema": 3, "id": candidate["id"], "status": status, "problems": problems,
         "title": candidate["title"], "url": candidate["url"],
         "published_at": candidate["published_at"], "source_text": source_kind,
         "routed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

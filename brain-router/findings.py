@@ -42,6 +42,11 @@ def check_finding(finding):
         raise FindingError("reproduced_on must be a date, YYYY-MM-DD") from None
     if day > date.today():
         raise FindingError("reproduced_on is in the future")
+    if "rechecks" in finding:   # this lab was run again for a claim already approved
+        old = finding["rechecks"]
+        if (not isinstance(old, dict) or not re.fullmatch(r"[0-9a-f]{12}", str(old.get("id")))
+                or old.get("result") not in ("confirms", "contradicts")):
+            raise FindingError('rechecks needs an "id" and a "result": confirms or contradicts')
 
 
 def check_denylist(finding, words):

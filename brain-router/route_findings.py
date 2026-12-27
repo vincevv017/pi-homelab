@@ -124,6 +124,8 @@ def main(argv=None):
         findings, refused = load_findings()
         for item in refused:
             print(f"REFUSED {item['file']}: {item['reason']}", file=sys.stderr)
+        # A recheck goes straight to the owner of the claim: see recheck.py.
+        findings = [f for f in findings if "rechecks" not in f]
         if not findings:
             print("No valid finding to route.")
             return 0
